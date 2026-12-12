@@ -1,41 +1,54 @@
 import { BackupStore } from "./backups.ts";
+import { tauriProfile, webAccount, type AccountStorage } from "./account.ts";
 import { locate, readFile, type Context, type Client } from "./model.ts";
 import { Recovery } from "./recovery.ts";
 import { StorageCoordinator, message } from "./storage.ts";
 import { createPanel } from "./panel.ts";
 
 interface Host extends Context {
+  accountStorage?: AccountStorage;
   eventSource: { on(event: string, callback: (...args: unknown[]) => void): void };
   eventTypes: Record<string, string>;
 }
 
 const page = window as unknown as Window & {
+  __TAURITAVERN__?: { ready?: Promise<unknown> };
+  __TAURITAVERN_MAIN_READY__?: Promise<unknown>;
   SillyTavern: { getContext(): Host };
   STE_STORAGE_API?: unknown;
   toastr?: { warning(text: string, title: string, options: object): void };
 };
 const context = () => page.SillyTavern.getContext();
 let database: Promise<BackupStore> | undefined;
+let profile: ReturnType<typeof tauriProfile> | undefined;
 
 async function openAccount() {
-  const response = await fetch("/api/users/me", {
-    headers: context().getRequestHeaders(),
-    cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error("无法确认当前帐号");
-  const { handle } = await response.json();
-  if (typeof handle !== "string" || !handle) throw new Error("宿主未返回帐号标识");
-  return new BackupStore("ste-storage-v1:" + handle);
+  if (!tauriReady) return new BackupStore(await webAccount(context().getRequestHeaders()));
+  // 宿主桥和账号设置独立初始化。超时只影响本机备份，后续请求仍可重试。
+  let timer: number | undefined;
+  try {
+    await Promise.race([
+      tauriReady,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error("TauriTavern 账号设置尚未就绪")), 10_000);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+  profile = tauriProfile(context().accountStorage, () => panel.setProfilePending(true));
+  return new BackupStore(profile.name);
 }
 
-function backups() {
+async function backups() {
   // 身份未知时不把不同账号的私有备份混进默认库。允许下一次操作重试。
   database ??= openAccount().catch((error) => {
     database = undefined;
     throw error;
   });
-  return database;
+  const db = await database;
+  profile?.check(context().accountStorage);
+  return db;
 }
 
 function warn(text: string) {
@@ -98,6 +111,18 @@ const { eventTypes: types, eventSource: events } = context();
 function on(name: string, callback: (...args: unknown[]) => void) {
   if (types[name]) events.on(types[name], callback);
 }
+// TauriTavern 会向后注册的扩展重放 SETTINGS_LOADED 和 APP_READY。
+const tauriReady =
+  page.__TAURITAVERN__ || page.__TAURITAVERN_MAIN_READY__
+    ? Promise.all([
+        page.__TAURITAVERN__?.ready ?? page.__TAURITAVERN_MAIN_READY__,
+        new Promise<void>((resolve) => {
+          on("SETTINGS_LOADED", () => resolve());
+          on("APP_READY", () => resolve());
+        }),
+      ])
+    : undefined;
+if (tauriReady) on("SETTINGS_UPDATED", () => panel.setProfilePending(false));
 on("CHAT_CHANGED", loadChat);
 function refreshIdentity() {
   const next = locate(context());

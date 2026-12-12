@@ -9,15 +9,20 @@ const bundle = await readFile(new URL("../dist/index.js", import.meta.url), "utf
 const style = await readFile(new URL("../dist/style.css", import.meta.url), "utf8");
 const origin = "http://ste-storage.test";
 
-function installHost(chatMetadata) {
+function installHost(chatMetadata, tauri, account) {
   const listeners = new Map();
-  window.hostEvent = (name, ...args) => listeners.get(name)?.(...args);
+  window.hostEvent = (name, ...args) => {
+    for (const callback of listeners.get(name) ?? []) callback(...args);
+  };
   const context = {
     chatMetadata,
     chatId: "example",
     characterId: 0,
     characters: [{ avatar: "owner.png" }],
     eventTypes: {
+      APP_READY: "app",
+      SETTINGS_LOADED: "settings",
+      SETTINGS_UPDATED: "saved-settings",
       GENERATION_STARTED: "start",
       GENERATE_AFTER_DATA: "assembled",
       GENERATION_ENDED: "end",
@@ -25,7 +30,9 @@ function installHost(chatMetadata) {
     },
     eventSource: {
       on(name, callback) {
-        listeners.set(name, callback);
+        if (!listeners.has(name)) listeners.set(name, []);
+        listeners.get(name).push(callback);
+        if (name === "settings" && context.accountStorage) callback();
       },
     },
     getRequestHeaders: () => ({ "Content-Type": "application/json" }),
@@ -37,6 +44,35 @@ function installHost(chatMetadata) {
       if (!response.ok) throw new Error("mock save failed");
     },
   };
+  if (tauri) {
+    // 两份宿主配置共用同一个浏览器和站点，只有收到加载事件后才允许访问设置。
+    window.__TAURITAVERN__ = {
+      ready: new Promise((resolve) => {
+        window.bridgeReady = resolve;
+      }),
+    };
+    window.loadSettings = () => {
+      const state = JSON.parse(localStorage.getItem(account) ?? "{}");
+      context.accountStorage = {
+        getItem: (key) => state[key] ?? null,
+        setItem(key, value) {
+          state[key] = value;
+          window.profileWrites++;
+        },
+      };
+      window.persistSettings = () => {
+        localStorage.setItem(account, JSON.stringify(state));
+        window.hostEvent("saved-settings");
+      };
+      window.hostEvent("settings");
+    };
+    window.profileWrites = 0;
+    // 重开时先加载设置，再加载插件，验证宿主重放事件的路径。
+    if (localStorage.getItem(account)) {
+      window.loadSettings();
+      window.bridgeReady();
+    }
+  }
   window.SillyTavern = { getContext: () => context };
   window.warnings = [];
   window.toastr = { warning: (text) => window.warnings.push(text) };
@@ -56,7 +92,7 @@ function installClient() {
   });
 }
 
-async function smoke(browser) {
+async function smoke(browser, tauri) {
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -70,6 +106,8 @@ async function smoke(browser) {
   let swallow = false;
   let saves = 0;
   let reads = 0;
+  let account = "test";
+  let accountRequests = 0;
 
   // All traffic is fulfilled in memory, including reloads. Never contact a real host.
   await context.route("**/*", (route) => {
@@ -81,7 +119,7 @@ async function smoke(browser) {
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
           body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css">
-           <div id="extensionsMenu"></div><script>(${installHost})(${JSON.stringify(file)})</script>
+           <div id="extensionsMenu"></div><script>(${installHost})(${JSON.stringify(file)},${tauri},${JSON.stringify(account)})</script>
            <script src="/index.js"></script>`,
         });
       case "/style.css":
@@ -92,7 +130,9 @@ async function smoke(browser) {
           body: bundle,
         });
       case "/api/users/me":
-        return route.fulfill({ json: { handle: "test" } });
+        accountRequests++;
+        if (tauri || !account) return route.fulfill({ status: 404 });
+        return route.fulfill({ json: { handle: account } });
       case "/mock/save":
         saves++;
         if (!swallow) file = request.postDataJSON();
@@ -113,6 +153,17 @@ async function smoke(browser) {
 
   await page.goto(origin);
   await page.evaluate(installClient);
+  if (tauri) {
+    await page.evaluate(() => window.loadSettings());
+    assert.equal(await page.evaluate(() => window.profileWrites), 0);
+    await page.evaluate(() => window.bridgeReady());
+    await open();
+    await panel.getByText(/正在等待酒馆保存标识/).waitFor();
+    assert.equal(await page.evaluate(() => window.profileWrites), 1);
+    await page.evaluate(() => window.persistSettings());
+    await panel.getByText(/正在等待酒馆保存标识/).waitFor({ state: "hidden" });
+    await button("关闭").click();
+  }
   assert.deepEqual(
     await page.evaluate(() => [
       window.isSecureContext,
@@ -135,10 +186,30 @@ async function smoke(browser) {
   );
   assert.deepEqual([saves, reads, file.phone, await current()], [2, 2, "saved", "local"]);
   swallow = false;
+  // 同一聊天、同一站点、不同账号不能看到之前写入的待恢复副本。
+  account = "other";
+  await page.reload();
+  if (tauri) {
+    await page.evaluate(() => window.bridgeReady());
+    await page.evaluate(() => window.loadSettings());
+  }
+  await open();
+  await panel.getByText("当前聊天没有待处理的旧备份。").waitFor();
+  assert.equal(await panel.locator("article").count(), 0);
+  if (tauri) {
+    await page.evaluate(() => window.persistSettings());
+    assert.equal(await page.evaluate(() => window.profileWrites), 1);
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem("test") === localStorage.getItem("other")),
+      false,
+    );
+  }
+  account = "test";
   await page.reload();
   // Check a slow client that has not registered when Storage first examines the chat.
   await open();
   await panel.getByText("启用对应插件后才能查看和恢复。").waitFor();
+  if (tauri) assert.equal(await page.evaluate(() => window.profileWrites), 0);
   await button("关闭").click();
   await page.evaluate(installClient);
   await page.waitForFunction(() => window.warnings.length > 0);
@@ -214,7 +285,29 @@ async function smoke(browser) {
     await window.client.publish({ phone: "after stop" });
   });
   await expectSaveAfter(5000, "after stop");
+  if (tauri) {
+    assert.equal(accountRequests, 0);
+    assert.deepEqual(await page.evaluate(() => window.warnings), []);
+  } else {
+    // 账号接口出错时文件仍可核验，备份列表错误单独呈现。账号恢复后允许重试。
+    account = "";
+    await page.reload();
+    await page.evaluate(installClient);
+    await page.evaluate(() => window.client.publish({ phone: "no local backup" }));
+    await open();
+    await button("强制同步").click();
+    await settled();
+    assert.equal(file.phone, "no local backup");
+    await panel.getByText(/聊天文件.*已核验/).waitFor();
+    await panel.getByText(/无法读取本机备份.*404/).waitFor();
+    assert.equal(await panel.getByRole("status").textContent(), "");
+    account = "test";
+    await button("强制同步").click();
+    await settled();
+    await panel.getByText(/无法读取本机备份/).waitFor({ state: "hidden" });
+  }
   assert.deepEqual(errors, []);
+  await context.close();
 }
 
 for (const name of process.argv.length > 2 ? process.argv.slice(2) : ["chromium", "webkit"]) {
@@ -224,7 +317,8 @@ for (const name of process.argv.length > 2 ? process.argv.slice(2) : ["chromium"
     executablePath: process.env[name.toUpperCase() + "_EXECUTABLE_PATH"],
   });
   try {
-    await smoke(browser);
+    await smoke(browser, false);
+    await smoke(browser, true);
     console.log(name, browser.version(), "HTTP recovery smoke passed");
   } finally {
     await browser.close();

@@ -27,6 +27,8 @@ export function createPanel(storage: StorageCoordinator, recovery: Recovery) {
   document.querySelector("#extensionsMenu")?.append(entry);
   const heading = element("header");
   const status = element("p");
+  const backupNotice = element("div", "", "notice");
+  const profileNotice = element("div", "", "notice");
   const feedback = element("p", "", "notice");
   feedback.setAttribute("role", "status");
   const list = element("section");
@@ -51,6 +53,13 @@ export function createPanel(storage: StorageCoordinator, recovery: Recovery) {
   heading.append(element("strong", "聊天保存与恢复"), close);
   let generation = 0;
   let working = false;
+  let backupError = "";
+
+  function setProfilePending(pending: boolean) {
+    profileNotice.textContent = pending
+      ? "首次启用本机备份，正在等待酒馆保存标识。请暂时不要关闭页面。"
+      : "";
+  }
 
   function action(label: string, run: () => Promise<void>, primary = false) {
     const button = element("button", label, primary ? "primary" : "");
@@ -74,18 +83,17 @@ export function createPanel(storage: StorageCoordinator, recovery: Recovery) {
 
   function update() {
     const active = storage.active;
-    caption.textContent =
-      active?.error || active?.unprotected.size ? "聊天保存异常 · 查看" : "聊天保存与恢复";
+    caption.textContent = active?.error
+      ? "聊天保存异常 · 查看"
+      : active?.unprotected.size || backupError
+        ? "本机备份异常 · 查看"
+        : "聊天保存与恢复";
     status.textContent = active
-      ? [
-          active.target.file,
-          active.state,
-          active.error,
-          active.unprotected.size ? "本机备份失败，请强制同步" : "",
-        ]
-          .filter(Boolean)
-          .join(" · ")
+      ? ["聊天文件", active.target.file, active.state, active.error].filter(Boolean).join(" · ")
       : "请先打开一个聊天";
+    backupNotice.textContent = active?.unprotected.size
+      ? "本机备份失败。关闭页面可能丢失未同步的修改，请先强制同步。"
+      : backupError;
   }
 
   async function review(info: BackupInfo) {
@@ -182,8 +190,19 @@ export function createPanel(storage: StorageCoordinator, recovery: Recovery) {
     const contents = element("div");
     const others = element("details");
     others.append(element("summary", "其他聊天的副本"));
-    const records = await (await storage.services.backups()).list();
+    let records: BackupInfo[];
+    try {
+      records = await (await storage.services.backups()).list();
+    } catch (error) {
+      if (sequence !== generation || session !== storage.active) return;
+      list.replaceChildren();
+      backupError = "无法读取本机备份。" + message(error);
+      update();
+      return;
+    }
     if (sequence !== generation || session !== storage.active) return;
+    backupError = "";
+    update();
     for (const info of records.sort((a, b) => b.createdAt - a.createdAt)) {
       if (session && belongs(info, session)) {
         if (info.session === session.id && info.kind === "pending") continue;
@@ -203,7 +222,17 @@ export function createPanel(storage: StorageCoordinator, recovery: Recovery) {
     },
     true,
   );
-  dialog.append(heading, status, reloadNotice, sync, feedback, element("h3", "本机恢复副本"), list);
+  dialog.append(
+    heading,
+    status,
+    reloadNotice,
+    sync,
+    feedback,
+    element("h3", "本机恢复副本"),
+    profileNotice,
+    backupNotice,
+    list,
+  );
   document.body.append(dialog);
   function reset() {
     reloadNotice.hidden = true;
@@ -211,6 +240,7 @@ export function createPanel(storage: StorageCoordinator, recovery: Recovery) {
   }
   function render() {
     generation++;
+    backupError = "";
     feedback.textContent = "";
     list.replaceChildren();
     update();
@@ -234,5 +264,5 @@ export function createPanel(storage: StorageCoordinator, recovery: Recovery) {
       entry.click();
     }
   };
-  return { open, reset, update };
+  return { open, reset, update, setProfilePending };
 }
