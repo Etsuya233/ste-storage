@@ -156,8 +156,8 @@
   }
   function select(data, keys) {
     const fields = {};
-    for (const key of keys)
-      if (Object.hasOwn(data, key) && data[key] !== void 0) fields[key] = data[key];
+    for (const key2 of keys)
+      if (Object.hasOwn(data, key2) && data[key2] !== void 0) fields[key2] = data[key2];
     return fields;
   }
   function same(a, b) {
@@ -165,7 +165,7 @@
     if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
     if (Array.isArray(a) !== Array.isArray(b)) return false;
     const keys = Object.keys(a);
-    return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]));
+    return keys.length === Object.keys(b).length && keys.every((key2) => Object.hasOwn(b, key2) && same(a[key2], b[key2]));
   }
   async function readFile(target, headers, request = fetch) {
     const response = await request(target.group ? "/api/chats/group/get" : "/api/chats/get", {
@@ -184,6 +184,37 @@
     if (target.integrity && metadata.integrity !== target.integrity)
       throw new Error("\u804A\u5929\u6587\u4EF6\u8EAB\u4EFD\u5DF2\u53D8\u5316");
     return metadata;
+  }
+
+  // src/account.ts
+  var key = "ste-storage.profile.v1";
+  function tauriProfile(store, created) {
+    if (!store) throw new Error("TauriTavern \u672A\u63D0\u4F9B\u8D26\u53F7\u8BBE\u7F6E");
+    let id = store.getItem(key);
+    if (id === null) {
+      id = uniqueId();
+      store.setItem(key, id);
+      if (store.getItem(key) !== id) throw new Error("\u65E0\u6CD5\u5199\u5165\u672C\u673A\u5907\u4EFD\u6807\u8BC6");
+      created();
+    }
+    if (!/^[a-f0-9]{32}$/.test(id)) throw new Error("\u672C\u673A\u5907\u4EFD\u6807\u8BC6\u65E0\u6548\uFF0C\u8BF7\u68C0\u67E5\u8D26\u53F7\u8BBE\u7F6E");
+    return {
+      name: "ste-storage-tauri-v1:" + id,
+      check(current) {
+        if (current?.getItem(key) !== id) throw new Error("\u8D26\u53F7\u8BBE\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u9875\u9762");
+      }
+    };
+  }
+  async function webAccount(headers, request = fetch) {
+    const response = await request("/api/users/me", {
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(1e4)
+    });
+    if (!response.ok) throw new Error("\u65E0\u6CD5\u786E\u8BA4\u5F53\u524D\u8D26\u53F7\uFF0CHTTP " + response.status);
+    const { handle } = await response.json();
+    if (typeof handle !== "string" || !handle.trim()) throw new Error("\u5BBF\u4E3B\u672A\u8FD4\u56DE\u8D26\u53F7\u6807\u8BC6");
+    return "ste-storage-v1:" + handle;
   }
 
   // src/queue.ts
@@ -329,7 +360,7 @@
     register(client) {
       const { id, keys } = client;
       const owners = new Set([...this.clients.values()].flatMap((c) => c.keys));
-      if (!id || this.clients.has(id) || !keys.length || keys.some((key) => !key || owners.has(key) || key === "integrity" || key === "__proto__"))
+      if (!id || this.clients.has(id) || !keys.length || keys.some((key2) => !key2 || owners.has(key2) || key2 === "integrity" || key2 === "__proto__"))
         throw new Error("\u91CD\u590D\u6216\u65E0\u6548\u7684 STE Storage \u6CE8\u518C\uFF1A" + id);
       this.clients.set(id, client);
       this.services.changed();
@@ -372,7 +403,7 @@
     async publish(client, data, options) {
       const session = this.active;
       const ctx = this.context(session);
-      if (this.clients.get(client.id) !== client || client.keys.some((k) => !Object.hasOwn(data, k) || data[k] === void 0) || Object.keys(data).some((key) => !client.keys.includes(key)))
+      if (this.clients.get(client.id) !== client || client.keys.some((k) => !Object.hasOwn(data, k) || data[k] === void 0) || Object.keys(data).some((key2) => !client.keys.includes(key2)))
         throw new Error("\u63D0\u4EA4\u5B57\u6BB5\u4E0E\u6CE8\u518C\u4FE1\u606F\u4E0D\u4E00\u81F4");
       if (typeof ctx.saveMetadata !== "function") throw new Error("\u5BBF\u4E3B\u4E0D\u652F\u6301 saveMetadata");
       const fields = select(data, client.keys);
@@ -410,8 +441,8 @@
       const ctx = this.context(session);
       const revision = session.revision;
       for (const { record } of session.writes.values()) {
-        for (const [key, value] of Object.entries(record.data)) {
-          if (!same(ctx.chatMetadata[key], value))
+        for (const [key2, value] of Object.entries(record.data)) {
+          if (!same(ctx.chatMetadata[key2], value))
             throw new Error(record.client + " \u9875\u9762\u5185\u5BB9\u5DF2\u88AB\u66FF\u6362\uFF0C\u8BF7\u5148\u68C0\u67E5\u672C\u673A\u5907\u4EFD");
         }
       }
@@ -505,7 +536,7 @@
         if (this.storage.active !== session) return 0;
         this.storage.context(session);
         const fields = select(loaded, client.keys);
-        if (client.keys.every((key) => Object.hasOwn(fields, key)) && same(snapshot(backup.data), fields)) {
+        if (client.keys.every((key2) => Object.hasOwn(fields, key2)) && same(snapshot(backup.data), fields)) {
           await db.remove(info.id, info.revision);
         } else differences++;
       }
@@ -576,6 +607,8 @@
     document.querySelector("#extensionsMenu")?.append(entry);
     const heading = element("header");
     const status = element("p");
+    const backupNotice = element("div", "", "notice");
+    const profileNotice = element("div", "", "notice");
     const feedback = element("p", "", "notice");
     feedback.setAttribute("role", "status");
     const list = element("section");
@@ -600,6 +633,10 @@
     heading.append(element("strong", "\u804A\u5929\u4FDD\u5B58\u4E0E\u6062\u590D"), close);
     let generation = 0;
     let working = false;
+    let backupError = "";
+    function setProfilePending(pending) {
+      profileNotice.textContent = pending ? "\u9996\u6B21\u542F\u7528\u672C\u673A\u5907\u4EFD\uFF0C\u6B63\u5728\u7B49\u5F85\u9152\u9986\u4FDD\u5B58\u6807\u8BC6\u3002\u8BF7\u6682\u65F6\u4E0D\u8981\u5173\u95ED\u9875\u9762\u3002" : "";
+    }
     function action(label, run, primary = false) {
       const button = element("button", label, primary ? "primary" : "");
       button.onclick = async () => {
@@ -621,13 +658,9 @@
     }
     function update() {
       const active = storage2.active;
-      caption.textContent = active?.error || active?.unprotected.size ? "\u804A\u5929\u4FDD\u5B58\u5F02\u5E38 \xB7 \u67E5\u770B" : "\u804A\u5929\u4FDD\u5B58\u4E0E\u6062\u590D";
-      status.textContent = active ? [
-        active.target.file,
-        active.state,
-        active.error,
-        active.unprotected.size ? "\u672C\u673A\u5907\u4EFD\u5931\u8D25\uFF0C\u8BF7\u5F3A\u5236\u540C\u6B65" : ""
-      ].filter(Boolean).join(" \xB7 ") : "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u804A\u5929";
+      caption.textContent = active?.error ? "\u804A\u5929\u4FDD\u5B58\u5F02\u5E38 \xB7 \u67E5\u770B" : active?.unprotected.size || backupError ? "\u672C\u673A\u5907\u4EFD\u5F02\u5E38 \xB7 \u67E5\u770B" : "\u804A\u5929\u4FDD\u5B58\u4E0E\u6062\u590D";
+      status.textContent = active ? ["\u804A\u5929\u6587\u4EF6", active.target.file, active.state, active.error].filter(Boolean).join(" \xB7 ") : "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u804A\u5929";
+      backupNotice.textContent = active?.unprotected.size ? "\u672C\u673A\u5907\u4EFD\u5931\u8D25\u3002\u5173\u95ED\u9875\u9762\u53EF\u80FD\u4E22\u5931\u672A\u540C\u6B65\u7684\u4FEE\u6539\uFF0C\u8BF7\u5148\u5F3A\u5236\u540C\u6B65\u3002" : backupError;
     }
     async function review(info) {
       const preview = await recovery2.preview(info);
@@ -721,8 +754,19 @@
       const contents = element("div");
       const others = element("details");
       others.append(element("summary", "\u5176\u4ED6\u804A\u5929\u7684\u526F\u672C"));
-      const records = await (await storage2.services.backups()).list();
+      let records;
+      try {
+        records = await (await storage2.services.backups()).list();
+      } catch (error) {
+        if (sequence !== generation || session !== storage2.active) return;
+        list.replaceChildren();
+        backupError = "\u65E0\u6CD5\u8BFB\u53D6\u672C\u673A\u5907\u4EFD\u3002" + message(error);
+        update();
+        return;
+      }
       if (sequence !== generation || session !== storage2.active) return;
+      backupError = "";
+      update();
       for (const info of records.sort((a, b) => b.createdAt - a.createdAt)) {
         if (session && belongs(info, session)) {
           if (info.session === session.id && info.kind === "pending") continue;
@@ -741,7 +785,17 @@
       },
       true
     );
-    dialog.append(heading, status, reloadNotice, sync, feedback, element("h3", "\u672C\u673A\u6062\u590D\u526F\u672C"), list);
+    dialog.append(
+      heading,
+      status,
+      reloadNotice,
+      sync,
+      feedback,
+      element("h3", "\u672C\u673A\u6062\u590D\u526F\u672C"),
+      profileNotice,
+      backupNotice,
+      list
+    );
     document.body.append(dialog);
     function reset() {
       reloadNotice.hidden = true;
@@ -749,6 +803,7 @@
     }
     function render() {
       generation++;
+      backupError = "";
       feedback.textContent = "";
       list.replaceChildren();
       update();
@@ -772,30 +827,38 @@
         entry.click();
       }
     };
-    return { open, reset, update };
+    return { open, reset, update, setProfilePending };
   }
 
   // src/index.ts
   var page = window;
   var context = () => page.SillyTavern.getContext();
   var database;
+  var profile;
   async function openAccount() {
-    const response = await fetch("/api/users/me", {
-      headers: context().getRequestHeaders(),
-      cache: "no-store",
-      signal: AbortSignal.timeout(1e4)
-    });
-    if (!response.ok) throw new Error("\u65E0\u6CD5\u786E\u8BA4\u5F53\u524D\u5E10\u53F7");
-    const { handle } = await response.json();
-    if (typeof handle !== "string" || !handle) throw new Error("\u5BBF\u4E3B\u672A\u8FD4\u56DE\u5E10\u53F7\u6807\u8BC6");
-    return new BackupStore("ste-storage-v1:" + handle);
+    if (!tauriReady) return new BackupStore(await webAccount(context().getRequestHeaders()));
+    let timer;
+    try {
+      await Promise.race([
+        tauriReady,
+        new Promise((_, reject) => {
+          timer = window.setTimeout(() => reject(new Error("TauriTavern \u8D26\u53F7\u8BBE\u7F6E\u5C1A\u672A\u5C31\u7EEA")), 1e4);
+        })
+      ]);
+    } finally {
+      window.clearTimeout(timer);
+    }
+    profile = tauriProfile(context().accountStorage, () => panel.setProfilePending(true));
+    return new BackupStore(profile.name);
   }
-  function backups() {
+  async function backups() {
     database ??= openAccount().catch((error) => {
       database = void 0;
       throw error;
     });
-    return database;
+    const db = await database;
+    profile?.check(context().accountStorage);
+    return db;
   }
   function warn(text) {
     if (page.toastr)
@@ -848,6 +911,14 @@
   function on(name, callback) {
     if (types[name]) events.on(types[name], callback);
   }
+  var tauriReady = page.__TAURITAVERN__ || page.__TAURITAVERN_MAIN_READY__ ? Promise.all([
+    page.__TAURITAVERN__?.ready ?? page.__TAURITAVERN_MAIN_READY__,
+    new Promise((resolve) => {
+      on("SETTINGS_LOADED", () => resolve());
+      on("APP_READY", () => resolve());
+    })
+  ]) : void 0;
+  if (tauriReady) on("SETTINGS_UPDATED", () => panel.setProfilePending(false));
   on("CHAT_CHANGED", loadChat);
   function refreshIdentity() {
     const next = locate(context());

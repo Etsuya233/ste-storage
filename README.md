@@ -1,6 +1,12 @@
-# STE Storage 0.1.0
+# STE Storage 0.1.1
 
 SillyTavern 和 TauriTavern 的聊天保存与恢复插件，供配套版本的 STE Phone 和 STE Memory 使用。
+
+## 0.1.1 更新
+
+修复 TauriTavern 无法确认当前账号时的本机备份问题。首次启用时请等「聊天保存与恢复」中的标识保存提示消失后再关页。网页版继续使用已有备份库。面板单独显示文件核验结果和备份读取问题。
+
+更新只需升级 STE Storage，刷新网页或重启客户端即可。
 
 ## 安装
 
@@ -11,3 +17,5 @@ SillyTavern 和 TauriTavern 的聊天保存与恢复插件，供配套版本的 
 换设备前建议先强制同步并等待核验。异常关页后，请在同一设备、站点和账号下打开原聊天，查看差异后再确认恢复。清除站点数据会删除本机备份。
 
 [源码与使用说明](https://github.com/Etsuya233/ste-storage/tree/main) · [反馈问题](https://github.com/Etsuya233/ste-storage/issues)
+
+[对应源码](https://github.com/Etsuya233/ste-storage/tree/2c1aca0)
