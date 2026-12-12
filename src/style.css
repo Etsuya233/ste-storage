@@ -1,0 +1,74 @@
+#ste-storage {
+  box-sizing: border-box;
+  color: var(--SmartThemeBodyColor, #f1f4f9);
+  background: var(--SmartThemeBlurTintColor, #21262e);
+  backdrop-filter: blur(22px);
+  margin: auto;
+  width: min(92vw, 32rem);
+  max-height: 84dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #8886;
+  border-radius: 18px;
+  padding: 1.15rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+#ste-storage::backdrop {
+  background: #0008;
+}
+#ste-storage header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 1.1em;
+}
+#ste-storage h3 {
+  margin: 1.25em 0 0.5em;
+  font-size: 1em;
+}
+#ste-storage p {
+  margin: 0.55em 0;
+}
+#ste-storage small {
+  display: block;
+  margin: 0.25em 0;
+  opacity: 0.82;
+}
+#ste-storage article {
+  border-top: 1px solid #8886;
+  padding: 0.8em 0;
+}
+#ste-storage button {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #8886;
+  background: #8882;
+  border-radius: 10px;
+  min-height: 42px;
+  padding: 0.35em 0.72em;
+  cursor: pointer;
+  margin: 0.4em 0.45em 0 0;
+}
+#ste-storage button.primary {
+  background: #b4e3d6;
+  color: #102d2a;
+  border-color: transparent;
+  font-weight: 600;
+}
+#ste-storage button:hover {
+  filter: brightness(1.14);
+}
+#ste-storage summary {
+  cursor: pointer;
+}
+#ste-storage .notice:not(:empty) {
+  padding: 0.65em;
+  border-left: 3px solid #e9aa62;
+  background: #c087331a;
+}
+#ste-storage[aria-busy] :is(section button, .primary) {
+  opacity: 0.6;
+  cursor: progress;
+}
